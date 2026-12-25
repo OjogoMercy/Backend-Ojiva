@@ -1,86 +1,64 @@
-import { Response, NextFunction, Request } from "express";
+import { Request, Response } from "express";
+import { userIdOf } from "../../middleware/auth";
+import { pagination } from "../../utils/validation";
 import childService from "./Children.services";
+import { createChildSchema, updateChildSchema } from "./Children.schemas";
 
-import type { AuthenticatedRequest } from "../../types/express";
+type ChildParams = { childId: string };
 
-const createChild = async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    const { name, dateOfBirth, gender } = req.body;
-    const authReq = req as AuthenticatedRequest;
-    if (!name || !dateOfBirth || !gender) {
-      return res.status(400).json({ message: "Please fill in all fields" });
-    }
-
-    const parsedDOB = new Date(dateOfBirth);
-    if (isNaN(parsedDOB.getTime())) {
-      return res.status(400).json({ message: "Invalid date format" });
-    }
-    const userId = authReq.user?.userId;
-    if (!userId) return res.status(401).json({ message: "Unauthorized" });
-
-    const newChild = await childService.createChild(
-      name,
-      parsedDOB,
-      gender,
-      userId,
-    );
-
-    return res.status(201).json({
-      message: "Child created successfully",
-      child: newChild,
-    });
-  } catch (error) {
-    next(error);
-  }
+const createChild = async (req: Request, res: Response) => {
+  const data = createChildSchema.parse(req.body ?? {});
+  const child = await childService.createChild(data, userIdOf(req));
+  res.status(201).json({ message: "Child created successfully", child });
 };
 
-const getChildren = async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    const authReq = req as AuthenticatedRequest;
-    const userId = authReq.user?.userId;
-    if (!userId) return res.status(401).json({ message: "Unauthorized" });
-    const children = await childService.getChildrenByUserId(userId);
-
-    if (!children || children.length === 0) {
-      return res
-        .status(200)
-        .json({ message: "Children retrieved successfully", children });
-    }
-
-    return res.status(200).json({
-      message: "Children retrieved successfully",
-      children,
-    });
-  } catch (error) {
-    next(error);
-  }
+const getChildren = async (req: Request, res: Response) => {
+  const children = await childService.getChildrenByUserId(
+    userIdOf(req),
+    pagination.parse(req.query),
+  );
+  res
+    .status(200)
+    .json({ message: "Children retrieved successfully", children });
 };
 
-const getGrowthRecords = async (
-  req: Request,
-  res: Response,
-  next: NextFunction,
-) => {
-  const authReq = req as AuthenticatedRequest;
-  try {
-    const { childId } = req.params;
-    if (!childId)
-      return res.status(400).json({ message: "Child ID is required" });
-
-    const userId = authReq.user?.userId;
-    if (!userId) return res.status(401).json({ message: "Unauthorized" });
-
-    const growthRecords = await childService.getGrowthRecords(
-      childId as string,
-      userId,
-    );
-    return res.status(200).json({
-      message: "Growth records retrieved successfully",
-      records: growthRecords,
-    });
-  } catch (error) {
-    next(error);
-  }
+const getChild = async (req: Request<ChildParams>, res: Response) => {
+  const child = await childService.getChild(req.params.childId, userIdOf(req));
+  res.status(200).json({ message: "Child retrieved successfully", child });
 };
-const childrenController = { createChild, getChildren, getGrowthRecords };
+
+const updateChild = async (req: Request<ChildParams>, res: Response) => {
+  const data = updateChildSchema.parse(req.body ?? {});
+  const child = await childService.updateChild(
+    req.params.childId,
+    userIdOf(req),
+    data,
+  );
+  res.status(200).json({ message: "Child updated successfully", child });
+};
+
+const deleteChild = async (req: Request<ChildParams>, res: Response) => {
+  await childService.deleteChild(req.params.childId, userIdOf(req));
+  res.status(204).send();
+};
+
+const getGrowthRecords = async (req: Request<ChildParams>, res: Response) => {
+  const records = await childService.getGrowthRecords(
+    req.params.childId,
+    userIdOf(req),
+    pagination.parse(req.query),
+  );
+  res
+    .status(200)
+    .json({ message: "Growth records retrieved successfully", records });
+};
+
+const childrenController = {
+  createChild,
+  getChildren,
+  getChild,
+  updateChild,
+  deleteChild,
+  getGrowthRecords,
+};
 export default childrenController;

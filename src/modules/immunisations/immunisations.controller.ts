@@ -1,130 +1,67 @@
-import { NextFunction, Request, Response } from "express";
-import type { AuthenticatedRequest } from "../../types/express";
+import { Request, Response } from "express";
+import { userIdOf } from "../../middleware/auth";
+import { pagination } from "../../utils/validation";
 import immunisationService from "./immunisations.services";
+import {
+  createImmunisationSchema,
+  updateImmunisationSchema,
+} from "./immunisations.schemas";
 
-const createImmunisation = async (
-  req: Request,
-  res: Response,
-  next: NextFunction,
-) => {
-  try {
-    const authReq = req as unknown as AuthenticatedRequest;
-    const userId = authReq.user?.userId;
-    if (!userId) return res.status(401).json({ message: "Unauthorized" });
+type ImmunisationParams = { immunisationId: string };
 
-    const { vaccineId, dueDate, childId } = authReq.body;
-    if (!dueDate) {
-      return res.status(400).json({ message: "Due date is required" });
-    } else if (!childId) {
-      return res.status(400).json({ message: "Child ID is required" });
-    } else if (!vaccineId) {
-      return res.status(400).json({ message: "Vaccine ID is required" });
-    }
-
-    if (isNaN(new Date(dueDate).getTime())) {
-      return res.status(400).json({ message: "Invalid date format" });
-    }
-
-    const immunisation = await immunisationService.createImmunisation(
-      vaccineId,
-      new Date(dueDate),
-      childId,
-      userId,
-    );
-
-    return res.status(201).json({
-      message: "Immunisation created successfully",
-      immunisation,
-    });
-  } catch (error) {
-    next(error);
-  }
+const createImmunisation = async (req: Request, res: Response) => {
+  const data = createImmunisationSchema.parse(req.body ?? {});
+  const immunisation = await immunisationService.createImmunisation(
+    data,
+    userIdOf(req),
+  );
+  res
+    .status(201)
+    .json({ message: "Immunisation created successfully", immunisation });
 };
 
 const getImmunisationsByChild = async (
-  req: Request,
+  req: Request<{ childId: string }>,
   res: Response,
-  next: NextFunction,
 ) => {
-  try {
-    const authReq = req as unknown as AuthenticatedRequest;
-    const { childId } = authReq.params;
-    const userId = authReq.user?.userId;
-    if (!userId) return res.status(401).json({ message: "Unauthorized" });
-    const immunisations = await immunisationService.getImmunisationsByChild(
-      childId as string,
-      userId,
-    );
-    return res
-      .status(200)
-      .json({ message: "List of immunisations", immunisations });
-  } catch (error) {
-    next(error);
-  }
+  const immunisations = await immunisationService.getImmunisationsByChild(
+    req.params.childId,
+    userIdOf(req),
+    pagination.parse(req.query),
+  );
+  res.status(200).json({ message: "List of immunisations", immunisations });
 };
 
-const handleDeleteImmunisation = async (
-  req: Request,
+const updateImmunisation = async (
+  req: Request<ImmunisationParams>,
   res: Response,
-  next: NextFunction,
 ) => {
-  try {
-    const authReq = req as unknown as AuthenticatedRequest;
-    const userId = authReq.user?.userId;
-    if (!userId) return res.status(401).json({ message: "Unauthorized" });
-    const { immunisationId } = authReq.params;
-    await immunisationService.deleteImmunisation(
-      immunisationId as string,
-      userId,
-    );
-    return res.status(204).send();
-  } catch (error) {
-    next(error);
-  }
+  const changes = updateImmunisationSchema.parse(req.body ?? {});
+  const immunisation = await immunisationService.updateImmunisation(
+    req.params.immunisationId,
+    userIdOf(req),
+    changes,
+  );
+  res
+    .status(200)
+    .json({ message: "Immunisation updated successfully", immunisation });
 };
 
-const handleUpdateImmunisation = async (
-  req: Request,
+const deleteImmunisation = async (
+  req: Request<ImmunisationParams>,
   res: Response,
-  next: NextFunction,
 ) => {
-  try {
-    const authReq = req as unknown as AuthenticatedRequest;
-    const userId = authReq.user?.userId;
-    if (!userId) return res.status(401).json({ message: "Unauthorized" });
-    const { immunisationId } = authReq.params;
-    const { administered } = authReq.body;
-
-    if (administered === undefined) {
-      return res
-        .status(400)
-        .json({ message: "Please provide the administered field" });
-    }
-
-    const updated = await immunisationService.updateImmunisation(
-      immunisationId as string,
-      userId,
-      administered,
-    );
-
-    if (!updated) {
-      return res
-        .status(404)
-        .json({ message: "Immunisation record not found or access denied" });
-    }
-
-    return res.status(200).json({
-      message: "Immunisation updated successfully",
-      immunisation: updated,
-    });
-  } catch (error) {
-    next(error);
-  }
+  await immunisationService.deleteImmunisation(
+    req.params.immunisationId,
+    userIdOf(req),
+  );
+  res.status(204).send();
 };
+
 const immunisationController = {
   createImmunisation,
   getImmunisationsByChild,
-  handleDeleteImmunisation,
-  handleUpdateImmunisation,
+  updateImmunisation,
+  deleteImmunisation,
 };
 export default immunisationController;

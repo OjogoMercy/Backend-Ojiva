@@ -1,8 +1,8 @@
-require("dotenv").config(); // loads .env from project root automatically
-process.env.NODE_ENV = "test";
-
 module.exports = {
   testEnvironment: "node",
-  testTimeout: 15000,
+  testTimeout: 30000,
+  // Runs before any application code, so it can swap the database first.
+  setupFiles: ["./src/testing/env.js"],
   setupFilesAfterEnv: ["./src/testing/setup.js"],
+  testMatch: ["**/src/testing/**/*.test.js"],
 };

@@ -1,78 +1,50 @@
-import {prisma} from "../../../prismaClient";
+import { prisma } from "../../../prismaClient";
+import { AppError } from "../../utils/AppError";
 
- const createGrowthRecord = async (
-  height: number,
-  weight: number,
+type RecordData = { height: number; weight: number; date?: Date };
+
+/** The record, only if its child belongs to this user. */
+const getGrowthRecord = async (growthRecordId: string, userId: string) => {
+  const record = await prisma.growthRecord.findFirst({
+    where: { id: growthRecordId, child: { userId } },
+  });
+  if (!record) throw new AppError("Access denied", 403);
+  return record;
+};
+
+const createGrowthRecord = async (
+  { height, weight, date }: RecordData,
   childId: string,
   userId: string,
-  date?: Date
 ) => {
   const child = await prisma.child.findFirst({
     where: { id: childId, userId },
   });
+  if (!child) throw new AppError("Access denied", 403);
 
-  if (!child) {
-    const error = new Error("Access denied");
-    (error as any).statusCode = 403;
-    throw error;
-  }
-
-  return await prisma.growthRecord.create({
-    data: {
-      height,
-      weight,
-      date: date ?? new Date(),
-      childId,
-    },
+  return prisma.growthRecord.create({
+    data: { height, weight, date: date ?? new Date(), childId },
   });
 };
 
- const updateGrowthRecord = async (
+const updateGrowthRecord = async (
   growthRecordId: string,
   userId: string,
-  height?: number,
-  weight?: number,
-  date?: Date
+  data: Partial<RecordData>,
 ) => {
-  const existingRecord = await prisma.growthRecord.findFirst({
-    where: {
-      id: growthRecordId,
-      child: { userId },
-    },
-  });
-
-  if (!existingRecord) {
-    const error = new Error("Access denied");
-    (error as any).statusCode = 403;
-    throw error;
-  }
-
-  return await prisma.growthRecord.update({
-    where: { id: growthRecordId },
-    data: { height, weight, date },
-  });
+  await getGrowthRecord(growthRecordId, userId);
+  return prisma.growthRecord.update({ where: { id: growthRecordId }, data });
 };
 
- const deleteGrowthRecord = async (
-  growthRecordId: string,
-  userId: string
-) => {
-  const growthRecord = await prisma.growthRecord.findFirst({
-    where: {
-      id: growthRecordId,
-      child: { userId },
-    },
-  });
-
-  if (!growthRecord) {
-    const error = new Error("Access denied");
-    (error as any).statusCode = 403;
-    throw error;
-  }
-
-  await prisma.growthRecord.delete({
-    where: { id: growthRecordId },
-  });
+const deleteGrowthRecord = async (growthRecordId: string, userId: string) => {
+  await getGrowthRecord(growthRecordId, userId);
+  await prisma.growthRecord.delete({ where: { id: growthRecordId } });
 };
-const growthRecordService = { createGrowthRecord, updateGrowthRecord, deleteGrowthRecord };
+
+const growthRecordService = {
+  getGrowthRecord,
+  createGrowthRecord,
+  updateGrowthRecord,
+  deleteGrowthRecord,
+};
 export default growthRecordService;

@@ -1,61 +1,80 @@
+import { Gender, Prisma } from "@prisma/client";
 import { prisma } from "../../../prismaClient";
 import { AppError } from "../../utils/AppError";
 
-const createChild = async (
-  name: string,
-  dateOfBirth: Date,
-  gender: string,
-  userId: string,
-) => {
-  const existing = await prisma.child.findFirst({
-    where: {
-      userId,
-      name: { equals: name, mode: "insensitive" },
-      dateOfBirth,
-    },
-  });
+type Page = { skip?: number; take?: number };
+type ChildData = {
+  name: string;
+  dateOfBirth: Date;
+  gender: Gender;
+  doctor?: string | null;
+  hospital?: string | null;
+};
 
-  if (existing) {
+// The database's unique index is what prevents duplicates.
+const rejectDuplicate = (error: unknown): never => {
+  if (
+    error instanceof Prisma.PrismaClientKnownRequestError &&
+    error.code === "P2002"
+  ) {
     throw new AppError(
       "A child with this name and date of birth already exists",
       409,
     );
   }
-
-  const newChild = await prisma.child.create({
-    data: {
-      name,
-      dateOfBirth,
-      gender,
-      userId,
-    },
-  });
-
-  return newChild;
+  throw error;
 };
-const getChildrenByUserId = async (userId: string) => {
-  const children = await prisma.child.findMany({
-    where: {
-      userId: userId,
-    },
-  });
-  return children;
-};
-const getGrowthRecords = async (childId: string, userId: string) => {
+
+/** The child, only if it belongs to this user. */
+const getChild = async (childId: string, userId: string) => {
   const child = await prisma.child.findFirst({
-    where: {
-      id: childId,
-      userId: userId,
-    },
+    where: { id: childId, userId },
   });
-  if (!child) {
-    throw new AppError("child not found", 404);
-  }
-  const growthRecord = await prisma.growthRecord.findMany({
-    where: { childId },
-  });
-  return growthRecord;
+  if (!child) throw new AppError("Child not found", 404);
+  return child;
 };
 
-const childService = { createChild, getChildrenByUserId, getGrowthRecords };
+const createChild = (data: ChildData, userId: string) =>
+  prisma.child.create({ data: { ...data, userId } }).catch(rejectDuplicate);
+
+const getChildrenByUserId = (userId: string, page: Page) =>
+  prisma.child.findMany({
+    where: { userId },
+    orderBy: [{ dateOfBirth: "asc" }, { id: "asc" }],
+    ...page,
+  });
+
+const updateChild = async (
+  childId: string,
+  userId: string,
+  data: Partial<ChildData>,
+) => {
+  await getChild(childId, userId);
+  return prisma.child
+    .update({ where: { id: childId }, data })
+    .catch(rejectDuplicate);
+};
+
+const deleteChild = async (childId: string, userId: string) => {
+  await getChild(childId, userId);
+  await prisma.child.delete({ where: { id: childId } });
+};
+
+const getGrowthRecords = async (childId: string, userId: string, page: Page) => {
+  await getChild(childId, userId);
+  return prisma.growthRecord.findMany({
+    where: { childId },
+    orderBy: [{ date: "asc" }, { id: "asc" }],
+    ...page,
+  });
+};
+
+const childService = {
+  getChild,
+  createChild,
+  getChildrenByUserId,
+  updateChild,
+  deleteChild,
+  getGrowthRecords,
+};
 export default childService;

@@ -7,22 +7,36 @@ datasource db {
 }
 
 model User {
-  id       String  @id @default(uuid())
-  email    String  @unique
-  userName String
-  password String
-  children Child[]
+  id            String         @id @default(uuid())
+  // Also unique ignoring case (index created in a migration).
+  email         String         @unique
+  userName      String
+  password      String
+  phone         String?
+  children      Child[]
+  refreshTokens RefreshToken[]
 }
 
 model Child {
+  // Also unique on (userId, lower(name), dateOfBirth), created in a migration.
   id            String         @id @default(uuid())
   name          String
   dateOfBirth   DateTime
-  gender        String
+  gender        Gender
+  doctor        String?
+  hospital      String?
   user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
   userId        String
   immunizations Immunisation[]
   growthRecords GrowthRecord[]
+
+  @@index([userId])
+}
+
+enum Gender {
+  Male
+  Female
+  Other
 }
 
 model Immunisation {
@@ -30,6 +44,8 @@ model Immunisation {
   vaccineId    String
   dueDate      DateTime
   administered Boolean  @default(false)
+  // When the vaccine was given; dueDate is when it was due.
+  administeredDate DateTime?
   child        Child    @relation(fields: [childId], references: [id], onDelete: Cascade)
   childId      String
   @@unique([childId, vaccineId])
@@ -42,6 +58,8 @@ model GrowthRecord {
   date    DateTime
   child   Child    @relation(fields: [childId], references: [id], onDelete: Cascade)
   childId String
+
+  @@index([childId])
 }
 
 model Otp {
@@ -50,11 +68,23 @@ model Otp {
   codeHash String
   type     OtpType
   email    String
+  attempts Int     @default(0)
 
   createdAt DateTime @default(now())
   expiresAt DateTime
 
   @@index([email, type])
+}
+
+model RefreshToken {
+  id        String   @id @default(uuid())
+  tokenHash String   @unique
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId    String
+  createdAt DateTime @default(now())
+  expiresAt DateTime
+
+  @@index([userId])
 }
 
 enum OtpType {

@@ -1,7 +1,9 @@
-import { Request } from "express";
-
-export interface AuthenticatedRequest extends Request {
-  user: {
-    userId?: string;
-  };
+declare global {
+  namespace Express {
+    interface Request {
+      user?: { userId: string };
+    }
+  }
 }
+
+export {};

@@ -1,16 +1,18 @@
 import { Resend } from "resend";
+import { env } from "../config/env";
 
-export const sendOtpEmail = async (toEmail: string, otpCode: string): Promise<void> => {
-  const apiKey = process.env.RESEND_API_KEY;
-
-  if (!apiKey) {
+export const sendOtpEmail = async (
+  toEmail: string,
+  otpCode: string,
+): Promise<void> => {
+  if (!env.resendApiKey) {
     throw new Error("RESEND_API_KEY is not defined in environment variables.");
   }
 
-  const resend = new Resend(apiKey);
+  const resend = new Resend(env.resendApiKey);
 
   const { error } = await resend.emails.send({
-    from: "onboarding@resend.dev", // Default test domain
+    from: env.mailFrom,
     to: [toEmail],
     subject: "Your OTP Verification Code",
     html: `

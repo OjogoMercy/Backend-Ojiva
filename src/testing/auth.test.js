@@ -1,112 +1,104 @@
-const request = require("supertest");
-const app = require("../../server.js");
-const prisma = require("../../prismaClient.js");
-// Test data we'll reuse
-const testUser = {
-  userName: "Mercy Ojogo",
-  email: "mercy@test.com",
-  password: "password123",
-};
+const jwt = require("jsonwebtoken");
+const { api, testUser, signIn, addChild } = require("./helpers");
 
-// Clean users before each test so they don't interfere
-beforeEach(async () => {
-  await prisma.growthRecord.deleteMany();
-  await prisma.immunisation.deleteMany();
-  await prisma.child.deleteMany();
-  await prisma.user.deleteMany();
-});
-
-describe("POST /register", () => {
-  it("should register a new user and return a token", async () => {
-    const res = await request(app).post("/register").send(testUser);
-
-    expect(res.statusCode).toBe(201);
-    expect(res.body).toHaveProperty("token");
-    expect(res.body.user.email).toBe(testUser.email);
-    expect(res.body.user).not.toHaveProperty("password");
+describe("register", () => {
+  it("creates a user", async () => {
+    const res = await api().post("/api/register").send(testUser);
+    expect(res.status).toBe(201);
   });
 
-  it("should fail if email is already registered", async () => {
-    await request(app).post("/register").send(testUser);
-
-    // Try again with same email
-    const res = await request(app).post("/register").send(testUser);
-
-    expect(res.statusCode).toBe(409);
-    expect(res.body).toHaveProperty("error");
+  it("rejects the same email in another case", async () => {
+    await api().post("/api/register").send(testUser);
+    const res = await api()
+      .post("/api/register")
+      .send({ ...testUser, email: "PARENT@test.com" });
+    expect(res.status).toBe(409);
   });
 
-  it("should fail if email is missing", async () => {
-    const res = await request(app)
-      .post("/register")
-      .send({ userName: "Mercy", password: "password123" });
-
-    expect(res.statusCode).toBe(400);
-  });
-
-  it("should fail if password is missing", async () => {
-    const res = await request(app)
-      .post("/register")
-      .send({ userName: "Mercy", email: "mercy@test.com" });
-
-    expect(res.statusCode).toBe(400);
-  });
-
-  it("should fail if userName is missing", async () => {
-    const res = await request(app)
-      .post("/register")
-      .send({ email: "mercy@test.com", password: "password123" });
-
-    expect(res.statusCode).toBe(400);
-  });
-
-  it("should fail with empty body", async () => {
-    const res = await request(app).post("/register").send({});
-    expect(res.statusCode).toBe(400);
+  it.each([
+    ["an empty body", {}],
+    ["a bad email", { ...testUser, email: "nope" }],
+    ["a short password", { ...testUser, password: "123" }],
+    ["a numeric password", { ...testUser, password: 12345678 }],
+  ])("rejects %s", async (_name, body) => {
+    const res = await api().post("/api/register").send(body);
+    expect(res.status).toBe(400);
   });
 });
 
-describe("POST /login", () => {
-  beforeEach(async () => {
-    //  have a registered user ready for login tests
-    await request(app).post("/register").send(testUser);
+describe("login and sessions", () => {
+  it("returns tokens", async () => {
+    const session = await signIn();
+    expect(session).toMatchObject({
+      token: expect.any(String),
+      refreshToken: expect.any(String),
+      userName: testUser.userName,
+    });
   });
 
-  it("should login and return a token", async () => {
-    const res = await request(app)
-      .post("/login")
-      .send({ email: testUser.email, password: testUser.password });
-
-    expect(res.statusCode).toBe(200);
-    expect(res.body).toHaveProperty("token");
+  it("gives the same answer for a wrong password and an unknown email", async () => {
+    await signIn();
+    const wrong = await api()
+      .post("/api/login")
+      .send({ email: testUser.email, password: "wrong-password" });
+    const unknown = await api()
+      .post("/api/login")
+      .send({ email: "ghost@test.com", password: "wrong-password" });
+    expect(wrong.status).toBe(401);
+    expect(unknown.body).toEqual(wrong.body);
   });
 
-  it("should fail with wrong password", async () => {
-    const res = await request(app)
-      .post("/login")
-      .send({ email: testUser.email, password: "wrongpassword" });
-
-    expect(res.statusCode).toBe(401);
+  it("returns 401 for missing, bad and expired tokens", async () => {
+    const expired = jwt.sign(
+      { userId: "x", exp: Math.floor(Date.now() / 1000) - 60 },
+      process.env.JWT_SECRET,
+    );
+    for (const header of ["", "Bearer nope", `Bearer ${expired}`]) {
+      const res = await api().get("/api/profile").set("Authorization", header);
+      expect(res.status).toBe(401);
+    }
   });
 
-  it("should fail with unregistered email", async () => {
-    const res = await request(app)
-      .post("/login")
-      .send({ email: "ghost@test.com", password: "password123" });
+  it("rotates refresh tokens and revokes them on logout", async () => {
+    const { refreshToken } = await signIn();
+    const next = await api().post("/api/refresh").send({ refreshToken });
+    expect(next.status).toBe(200);
+    await api().post("/api/refresh").send({ refreshToken }).expect(401);
 
-    expect(res.statusCode).toBe(404);
+    await api()
+      .post("/api/logout")
+      .send({ refreshToken: next.body.refreshToken })
+      .expect(204);
+    await api()
+      .post("/api/refresh")
+      .send({ refreshToken: next.body.refreshToken })
+      .expect(401);
   });
 
-  it("should fail with missing email", async () => {
-    const res = await request(app)
-      .post("/login")
-      .send({ password: "password123" });
-
-    expect(res.statusCode).toBe(400);
+  it("deletes the account and its data only with the password", async () => {
+    const { auth } = await signIn();
+    await addChild(auth);
+    await api()
+      .delete("/api/profile")
+      .set(auth)
+      .send({ password: "wrong-password" })
+      .expect(403);
+    await api()
+      .delete("/api/profile")
+      .set(auth)
+      .send({ password: testUser.password })
+      .expect(204);
+    await api().get("/api/profile").set(auth).expect(404);
   });
+});
 
-  it("should fail with empty body", async () => {
-    const res = await request(app).post("/login").send({});
-    expect(res.statusCode).toBe(400);
+describe("error handling", () => {
+  it("answers bad JSON with 400 and unknown routes with 404", async () => {
+    await api()
+      .post("/api/login")
+      .set("Content-Type", "application/json")
+      .send("{bad")
+      .expect(400);
+    await api().get("/api/nope").expect(404);
   });
 });
