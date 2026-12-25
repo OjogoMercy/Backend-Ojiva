@@ -48,3 +48,11 @@ Routes marked * need `Authorization: Bearer <token>`.
 List routes accept `?page=1&limit=20` (max 100). Without `limit` they return everything.
 
 Set `REQUIRE_EMAIL_VERIFICATION=true` once your app collects a code at sign-up.
+
+## Attempt limits
+
+Counted per visitor, over 15 minutes: 30 for login, sign-up and passwords, 5 for code emails, 300 for renewals.
+
+- `SITE_KEY`: set the same random key here and on the website's server. The website then sends each visitor's address
+  (`X-Site-Key`, `X-Visitor-IP`). Without it, all website visitors share one limit.
+- `TRUST_PROXY`: needed for the mobile app, whose requests come straight here through the host's proxies.

@@ -11,6 +11,11 @@ if (jwtSecret.length < 32 && process.env.NODE_ENV === "production") {
   console.warn("JWT_SECRET is shorter than 32 characters; use a longer one.");
 }
 
+const siteKey = process.env.SITE_KEY;
+if (siteKey && siteKey.length < 32 && process.env.NODE_ENV === "production") {
+  console.warn("SITE_KEY is shorter than 32 characters; use a longer one.");
+}
+
 export const env = {
   port: Number(process.env.PORT) || 3000,
   isTest: process.env.NODE_ENV === "test",
@@ -27,4 +32,6 @@ export const env = {
     .filter(Boolean),
   /** Number of reverse proxies in front of the server (for client IPs). */
   trustProxy: Number(process.env.TRUST_PROXY) || 0,
+  /** Shared with the website's server, so it can say which visitor a request is for. */
+  siteKey: siteKey || "",
 };
